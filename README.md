@@ -43,7 +43,7 @@ This is a personal agent configuration repository that provides:
 ├── .config/
 │   └── opencode/
 │       └── AGENTS.md          # OpenCode configuration reference
-└── install.sh                 # Links ~/.agents, ~/.claude/CLAUDE.md and ~/.claude/skills here
+└── install.sh                 # Links ~/.agents, ~/.claude/CLAUDE.md, ~/.claude/skills and ~/.claude/rules here
 ```
 
 ## Available Skills
@@ -71,7 +71,7 @@ This is a personal agent configuration repository that provides:
 
 ## Setup
 
-On a new machine, clone the repository and run the install script once. It symlinks `~/.agents`, `~/.claude/CLAUDE.md` and `~/.claude/skills` into the repository and is safe to rerun. Anything already at those paths that is not a symlink is moved aside to `<path>.bak.<timestamp>`.
+On a new machine, clone the repository and run the install script once. It symlinks `~/.agents`, `~/.claude/CLAUDE.md`, `~/.claude/skills` and `~/.claude/rules` into the repository and is safe to rerun. Anything already at those paths that is not a symlink is moved aside to `<path>.bak.<timestamp>`.
 
 ```bash
 ./install.sh
@@ -101,7 +101,7 @@ Tools can be invoked from the command line or by agents:
 Agent behavior is guided by:
 - `.agents/AGENTS.md` - Project-level conventions
 - `.agents/rules/*.md` - Persistent rules
-- `~/.agents/rules/*.md` - Global user rules (not in this repo)
+- `~/.agents/rules/*.md` - Global user rules; Claude Code loads them from `~/.claude/rules`, a symlink to `.agents/rules`
 
 ## Skill Locations
 

@@ -8,7 +8,7 @@ Skills live in `~/.agents/skills/<name>/SKILL.md`. Claude Code only discovers sk
 # Agent Rules
 
 Project rules are located in `.agents/rules/` to provide persistent context for the AI agent.
-Global rules are located in `~/.agents/rules/` to provide persistent context for the AI agent.
+Global rules are located in `~/.agents/rules/` to provide persistent context for the AI agent. Claude Code loads every file there through `~/.claude/rules`, a symlink to that directory.
 
 Make it as simple as possible, but not simpler.
 
@@ -20,16 +20,3 @@ status: **Goal**, **Done**, **Next**, **Needs you** (or "nothing").
 # Agent Tools
 
 Agent tools are located in `~/.agents/tools/` to provide agents access to AI tools.
-
-# Testing
-
-@~/.agents/rules/testing.md
-@~/.agents/rules/no-stubbing.md
-
-# Coding
-
-@~/.agents/rules/coding.md
-
-# Local CI
-
-@~/.agents/rules/local-ci.md
