@@ -8,7 +8,7 @@ This is a personal agent configuration repository that provides:
 - **Skills**: Reusable domain-specific capabilities (C, web apps, git analysis, etc.)
 - **Tools**: Command-line utilities for external service integration
 - **Rules**: Persistent guidance for AI agent behavior
-- **Planner Configuration**: System prompts and workflows for agent orchestration
+- **Agents**: Subagents such as a read-only planner
 
 ## Repository Structure
 
@@ -16,11 +16,7 @@ This is a personal agent configuration repository that provides:
 .
 ├── .agents/
 │   ├── AGENTS.md              # Agent guidance and conventions
-│   ├── planner/               # Planner system configuration
-│   │   ├── system.md          # Core system prompts
-│   │   ├── workflows/         # Workflow definitions
-│   │   ├── memory/            # Memory management
-│   │   └── tests/             # Test configurations
+│   ├── agents/                # Subagents, one <name>.md each
 │   ├── rules/                 # Persistent agent rules
 │   ├── skills/                # Agent skills (domain capabilities)
 │   │   ├── browser-automation/
@@ -43,7 +39,7 @@ This is a personal agent configuration repository that provides:
 ├── .config/
 │   └── opencode/
 │       └── AGENTS.md          # OpenCode configuration reference
-└── install.sh                 # Links ~/.agents, ~/.claude/CLAUDE.md, ~/.claude/skills and ~/.claude/rules here
+└── install.sh                 # Links ~/.agents and ~/.claude/{CLAUDE.md,skills,rules,agents} here
 ```
 
 ## Available Skills
@@ -71,7 +67,7 @@ This is a personal agent configuration repository that provides:
 
 ## Setup
 
-On a new machine, clone the repository and run the install script once. It symlinks `~/.agents`, `~/.claude/CLAUDE.md`, `~/.claude/skills` and `~/.claude/rules` into the repository and is safe to rerun. Anything already at those paths that is not a symlink is moved aside to `<path>.bak.<timestamp>`.
+On a new machine, clone the repository and run the install script once. It symlinks `~/.agents`, `~/.claude/CLAUDE.md`, `~/.claude/skills`, `~/.claude/rules` and `~/.claude/agents` into the repository and is safe to rerun. Anything already at those paths that is not a symlink is moved aside to `<path>.bak.<timestamp>`.
 
 ```bash
 ./install.sh

@@ -17,6 +17,10 @@ Give me the bare-minimum version of your response.
 End any turn that reports on long-running or delegated work with a short
 status: **Goal**, **Done**, **Next**, **Needs you** (or "nothing").
 
+# Agents
+
+Subagents live in `~/.agents/agents/<name>.md`. Claude Code loads them through `~/.claude/agents`, a symlink to that directory.
+
 # Agent Tools
 
 Agent tools are located in `~/.agents/tools/` to provide agents access to AI tools.
