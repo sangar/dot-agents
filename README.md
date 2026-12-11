@@ -35,7 +35,7 @@ This is a personal agent configuration repository that provides:
 │       └── modern-c/
 ├── .claude/
 │   ├── CLAUDE.md              # Claude-specific configuration
-│   └── skills/                # Symlinks into .agents/skills/ for Claude Code discovery
+│   └── skills/                # Symlink to .agents/skills/, made by install.sh
 ├── .config/
 │   └── opencode/
 │       └── AGENTS.md          # OpenCode configuration reference
@@ -67,7 +67,7 @@ This is a personal agent configuration repository that provides:
 
 ## Setup
 
-On a new machine, clone the repository and run the install script once. It symlinks `~/.agents`, `~/.claude/CLAUDE.md`, `~/.claude/skills`, `~/.claude/rules` and `~/.claude/agents` into the repository and is safe to rerun. Anything already at those paths that is not a symlink is moved aside to `<path>.bak.<timestamp>`.
+On a new machine, clone the repository and run the install script once. It symlinks `.claude/skills` to `.agents/skills`, and `~/.agents`, `~/.claude/CLAUDE.md`, `~/.claude/skills`, `~/.claude/rules` and `~/.claude/agents` into the repository and is safe to rerun. Anything already at those paths that is not a symlink is moved aside to `<path>.bak.<timestamp>`.
 
 ```bash
 ./install.sh
@@ -101,24 +101,16 @@ Agent behavior is guided by:
 
 ## Skill Locations
 
-Skills live in `.agents/skills/<name>/SKILL.md`. Claude Code does not look there. It only discovers skills from `~/.claude/skills/`, project `.claude/skills/`, plugins, and synced skills.
-
-So `.claude/skills/` in this repository holds a tracked relative symlink per skill, pointing at `../../.agents/skills/<name>`, and `~/.claude/skills` is a symlink to that directory. Pulling the repository is enough for a new skill to appear in Claude Code on every machine.
-
-When adding a skill:
-
-```bash
-ln -s ../../.agents/skills/<name> .claude/skills/<name>
-```
+Skills live in `.agents/skills/<name>/SKILL.md`. `install.sh` links `~/.claude/skills` and `.claude/skills` to `.agents/skills`, so Claude Code discovers them. Pulling the repository is enough for a new skill to appear in Claude Code on every machine.
 
 The `@~/.agents/skills/**/SKILL.md` line in `.agents/AGENTS.md` does not expand. `@`-imports take literal paths only. A skill is inlined into every session only when listed with its full path, which is heavier than skill discovery and is reserved for skills that should always be in context.
 
-The `synced/` folder inside `.claude/skills/` is managed by claude.ai and is gitignored.
+The `synced/` and `.trash/` folders inside `.agents/skills/` are managed by claude.ai and are gitignored.
 
 ## Development
 
 This repository is actively developed. When modifying:
-- **Skills**: Update corresponding `SKILL.md` files, and add a symlink under `.claude/skills/` for new skills (see Skill Locations)
+- **Skills**: Update corresponding `SKILL.md` files
 - **Tools**: Update `README.md` and `USAGE.md` documentation
 - **Rules**: Changes take effect immediately for agent sessions
 

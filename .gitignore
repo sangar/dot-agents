@@ -60,6 +60,9 @@ temp/
 .cache/
 *.cache
 
+# Created by install.sh
+/.claude/skills
+
 # Claude Code synced skills (managed by claude.ai, per machine)
-/.claude/skills/synced/
-/.claude/skills/.trash/
+/.agents/skills/synced/
+/.agents/skills/.trash/

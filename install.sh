@@ -20,6 +20,7 @@ link() {
 
 link "$repo/.agents" "$HOME/.agents"
 link "$repo/.claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
-link "$repo/.claude/skills" "$HOME/.claude/skills"
+link "$repo/.agents/skills" "$repo/.claude/skills"
+link "$repo/.agents/skills" "$HOME/.claude/skills"
 link "$repo/.agents/rules" "$HOME/.claude/rules"
 link "$repo/.agents/agents" "$HOME/.claude/agents"
