@@ -1,60 +1,130 @@
 ---
 name: rich-terminal-ux
-description: Design, implement, refactor, and review command-line interfaces with modern rich terminal UX and interactive execution feedback. Apply whenever creating or modifying a CLI, developer tool, terminal command, installer, migration, build tool, deployment tool, batch processor, or terminal-based workflow, including when visual feedback is not explicitly requested. Choose proportionate status indicators, live progress, semantic styling, interactive prompts, structured summaries, and accessible fallbacks while preserving scripting, piping, and automation contracts. Use existing language and framework conventions rather than imposing a full-screen TUI.
+description: Terminal output rules for command-line tools in any language - progress, spinners, colour, prompts, errors, summaries, help text and exit codes - that keep piped, redirected and --json output stable for scripts. Use when creating, changing or reviewing a CLI, installer, build, deploy or migration tool, or batch job, or when the user mentions spinners, progress bars, colour, NO_COLOR, TTY detection, prompts, --json, --quiet or exit codes. Skip one-off scripts.
 ---
+
 # Rich Terminal UX
 
-## Default rule
-Treat terminal feedback as part of the CLI's functional design, not optional decoration. Communicate actual execution state. Apply rich feedback to human-facing commands by default where useful; keep short commands short and machine-facing output stable.
-
-## Implementation workflow
-1. Inspect the existing CLI, output contracts, dependencies, supported terminals, and project conventions. Reuse the existing renderer or select a maintained library compatible with the stack. Do not add dependencies for trivial styling.
-2. Model operations as pending, running, succeeded, failed, skipped, or cancelled. Separate execution events from rendering so plain, interactive, and structured output can share the same underlying state.
-3. Choose the smallest useful feedback pattern:
-   - Immediate operations: concise result or error; no spinner.
-   - Unknown-duration operations: spinner plus an actionable phase label.
-   - Measurable operations: progress bar or counts, percentage only when total is known, ETA only when meaningful.
-   - Multi-stage operations: live task list or tree, with final states and optional elapsed time.
-   - Streaming logs: readable lines or a bounded live region; preserve important diagnostics.
-   - Interactive choices: keyboard-friendly prompts with defaults where safe, cancellation, and noninteractive flag equivalents.
-4. Implement capability-aware rendering and output separation as below. Never replace a script-compatible interface with a mandatory interactive experience.
-5. Test actual success, failure, cancellation, redirection, and noninteractive behavior; report any untested cases.
-
-## Visual and behavioral conventions
-- Use restrained semantic color: green success, yellow warning, red error, cyan/blue active, dim secondary metadata. Never rely on color alone; include text or distinct symbols.
-- Use consistent symbols such as checkmark, cross, warning, and pending dot; provide ASCII equivalents where Unicode is unsupported. Align task labels, counters, and durations; adapt to terminal width and wrap safely.
-- Prefer concise verb-led labels, meaningful phase names, and clear final summaries. Avoid excessive borders, banners, emojis, animation, or decorative output.
-- Render progress from actual events, not fabricated percentages or delays. Throttle redraws to avoid flicker and excessive CPU. Keep completed states visible when useful.
-- Coordinate concurrent updates through one renderer. Suspend live rendering around prompts and persistent log output. Restore cursor, terminal modes, and styles on completion, failure, or interruption.
-- Errors must identify what failed, why when known, and a useful next action. Keep stack traces behind verbose/debug mode when appropriate; do not swallow diagnostic details or misrepresent partial success.
-- Never display secrets, credentials, tokens, or sensitive arguments in feedback. Sanitize untrusted terminal control characters.
+A CLI has two audiences. A person at a terminal needs to see what it is doing and how it ended. A script needs stdout, exit codes and flags that never change. Give the person a live display on stderr when stderr is a terminal; keep everything else plain.
 
 ## Compatibility contract
-- Preserve stdout for primary results and machine-readable data; route human progress and diagnostics to stderr unless the established CLI contract requires otherwise. Detect TTY capability on the stream being rendered.
-- In redirected output, CI, dumb terminals, or noninteractive mode, default to stable line-oriented feedback (no cursor movement, spinners, or unsolicited prompts). Permit explicit opt-in where safe.
-- Honor NO_COLOR and relevant existing color options. Support plain/no-progress modes where appropriate; honor terminal width and reduced-animation preferences when available. Do not assume all terminals support ANSI or Unicode.
-- Preserve existing JSON/CSV schemas, stdout semantics, exit codes, flags, and backward compatibility. Structured output must contain no decoration. Keep diagnostics off machine-readable stdout.
-- Provide flags or established configuration for noninteractive execution, quiet output, and verbose diagnostics as appropriate. Never silently approve destructive actions in unattended mode; require explicit authorization.
-- Use nonzero exit codes for failures and appropriate cancellation semantics; stop background tasks and close resources cleanly.
 
-## Reference patterns
+- stdout carries the result: data, `--json`, file paths. Progress, status, warnings and errors go to stderr.
+- `--json` and CSV output contain no colour, symbols or log lines, and keep their schema.
+- Keep existing flags, output formats and exit codes. Add; don't change.
+- Check `isatty` on the stream you render to (usually stderr), not on stdout.
+- Use plain mode when that stream is not a TTY, `TERM=dumb`, or `CI` is set: no colour, no `\r`, no cursor movement, no spinners. Print one line per finished step, and a progress line at least every 30 s during long steps so CI doesn't kill a silent job.
+- Colour is off when `NO_COLOR` is non-empty or `--no-color` is passed, and on when `FORCE_COLOR` is set, even in plain mode.
+- Unicode symbols only when `LC_ALL`, `LC_CTYPE` or `LANG` contains `UTF-8`; otherwise the ASCII forms below.
+- Width comes from the terminal, then `COLUMNS`, then 80. Truncate live lines to fit; a wrapped live line corrupts every redraw.
+- Never prompt when stdin is not a TTY or `--yes`/`--no-input` is passed. If an answer is required, exit 2 with a message naming the flag. Destructive actions never default to yes.
+- Exit codes: 0 success, 1 failure (including partial failure), 2 usage error, 130 on Ctrl-C.
+- Flush after each line. Python and C block-buffer stdout when piped, so progress arrives late or out of order.
+- A closed pipe (`tool | head`) ends the program quietly: no traceback, no "Broken pipe" error.
+
+## Pick the feedback
+
+| Operation | Show |
+|---|---|
+| Finishes in under a second | The result or the error. No spinner. |
+| Unknown length | A spinner within 100 ms, naming the current step: `Download index.json`, not `Working…` |
+| Known total | A count or bar: `142/500 files`. Percentage only with a real total; ETA only once the rate is steady. |
+| Several steps | A task list. Every step ends done, failed or skipped, with its time. |
+| Parallel work | One line per worker, or one total. Workers send events; a single renderer writes to the terminal. |
+| A choice | A prompt with a safe default, Ctrl-C to cancel, and a flag that answers it without asking. |
+
+- Progress comes from real events: no invented percentages, no sleeps, no spinner after the work has stopped.
+- Redraw at most 10 times a second.
+- Pause the live display before a prompt or a log line, then resume it below.
+- On success, failure, SIGINT and SIGTERM: show the cursor, reset styles, leave raw mode, and leave the final state on screen.
+- On Ctrl-C: stop workers, mark unfinished steps skipped, print `Cancelled after 3 of 5 steps`, exit 130. A second Ctrl-C exits at once.
+
+## Style
+
+| State | Unicode | ASCII | Colour |
+|---|---|---|---|
+| pending | `·` | `[    ]` | dim |
+| running | spinner | `[ .. ]` | cyan |
+| done | `✓` | `[ ok ]` | green |
+| failed | `✗` | `[fail]` | red |
+| skipped | `-` | `[skip]` | dim |
+
+- Colour never carries meaning alone; the symbol and words do. Warnings are yellow and start with `warning:`, errors are red and start with `error:`.
+- Labels start with a verb (`Resolve dependencies`, `Upload 3 files`) and use the same words in the task list and the summary.
+- Right-align times and counts in one column. Times and paths are dim.
+- No banners, boxes, emoji or ASCII art.
+
+## Errors and summaries
+
+- An error says what failed, why, and what to do next: `error: no config at ./tool.toml. Run tool init or pass --config PATH.`
+- Stack traces only with `--verbose`; without it, still print the underlying error message.
+- Mixed results get a count of each outcome, then the failures by name: `Migrated 47 tables: 2 failed, 1 skipped`. Exit 1 if anything failed.
+- Escape control characters in untrusted text (file names, server messages, input) so it cannot move the cursor or rewrite the screen.
+- Never print secrets, tokens or passwords, including in echoed commands, URLs and `--verbose` output.
+
+## Help and version
+
+- `-h` and `--help` print to stdout and exit 0: one-line summary, usage line, flags with defaults, two or three examples. Plain text within 80 columns.
+- A usage error prints the problem and the usage line to stderr and exits 2.
+- `--version` prints only the version, to stdout.
+
+## Examples
+
+In a terminal:
+
 ```text
 $ tool build
-  [ok] Resolve dependencies             0.4s
-  [ok] Validate configuration           0.2s
-  [..] Build application                 7/10
-  [  ] Publish artifacts
+✓ Resolve dependencies     0.4s
+✓ Validate configuration   0.2s
+⠹ Build application        7/10
+· Publish artifacts
 ```
-Final summary example: `Build complete: 3 artifacts in 4.2s`.
-Failure example: `Build failed: configuration file missing. Run tool init or pass --config PATH.`
 
-## Library selection
-Prefer the project's current library. Illustrative choices: Python Rich; JavaScript/TypeScript Clack, Ora, Listr2 or Ink; Go Bubble Tea, Lip Gloss or Huh; Rust Indicatif or Ratatui; .NET Spectre.Console. Verify current APIs against installed versions or official docs when implementing. Use a full TUI only if persistent interactive navigation materially benefits the task.
+The same run in plain mode, failing:
 
-## Acceptance checklist
-- Useful feedback appears promptly for long-running operations and reflects real state.
-- Success, failure, skipped work, and cancellation are distinguishable without color.
-- Piped/redirected and structured output remain parseable and free of animation.
-- Quiet, verbose, noninteractive, and no-color behavior respect the CLI contract.
-- Narrow terminals, concurrent output, and interrupted operations do not corrupt display.
-- Tests cover rendering modes and exit behavior; use a pseudo-terminal for interactive tests where feasible.
+```text
+$ tool build 2>&1 | cat
+✓ Resolve dependencies (0.4s)
+✓ Validate configuration (0.2s)
+  Build application 4/10
+✗ Build application (41.0s)
+- Publish artifacts (skipped)
+error: src/parse.c:42: undefined reference to 'lex'. Run tool build --verbose for the full log.
+Build failed: 2 done, 1 failed, 1 skipped in 41.6s
+$ echo $?
+1
+```
+
+## Libraries
+
+Use what the project already uses. Colour and a single `\r`-redrawn line need no library in any language. Otherwise:
+
+| Language | Default | Full-screen TUI only |
+|---|---|---|
+| Python | Rich | Textual |
+| JS/TS | `@clack/prompts`; Listr2 for task lists | Ink |
+| Go | Lip Gloss, Huh | Bubble Tea |
+| Rust | indicatif, dialoguer | Ratatui |
+| .NET | Spectre.Console | Terminal.Gui |
+| Ruby | stdlib `IO#tty?`, `io/console`; Thor's `say` and `yes?` on Thor CLIs | none |
+| C | libmc `terminal.h` (see `modern-c`) | none |
+
+Check the installed version's API before using it. Build a full-screen TUI only when the user navigates persistent state, such as a log browser or a dashboard.
+
+## Test
+
+Check the output of each, not just the exit code:
+
+```sh
+tool build                                  # live display, cursor restored at the end
+tool build 2>&1 | cat -v | grep -c '\^\['    # 0: no escape codes when piped
+tool build --json 2>/dev/null | jq .        # stdout is valid JSON and nothing else
+NO_COLOR=1 tool build                       # no colour
+TERM=dumb tool build                        # plain mode
+COLUMNS=40 tool build                       # live lines truncated, not wrapped
+tool delete </dev/null                      # no prompt; exits 2 naming --yes
+tool build | head -1                        # no broken-pipe error
+tool build; echo $?                         # press Ctrl-C: 130, terminal intact
+```
+
+In automated tests, snapshot the plain output, and run rich mode under a real pseudo-terminal: `script -q /dev/null tool build` on macOS, `script -qec 'tool build' /dev/null` on Linux, or the test framework's pty helper. Don't stub `isatty`.
