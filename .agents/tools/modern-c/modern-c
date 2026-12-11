@@ -41,6 +41,23 @@ module ModernC
   ].freeze
   ALLOCATOR_FILE = /arena|pool|alloc/
   FOUNDATION_DEPS = %w[libmc].freeze
+  # C_STANDARD_HEADERS are the C23 library's headers. <stdlib.h> names the C library's even when
+  # a dependency ships a shim of that name, as libghostty-vt does for wuffs.
+  C_STANDARD_HEADERS = %w[
+    assert.h complex.h ctype.h errno.h fenv.h float.h inttypes.h iso646.h limits.h locale.h math.h
+    setjmp.h signal.h stdalign.h stdarg.h stdatomic.h stdbit.h stdbool.h stdckdint.h stddef.h stdint.h
+    stdio.h stdlib.h stdnoreturn.h string.h tgmath.h threads.h time.h uchar.h wchar.h wctype.h
+  ].freeze
+  # POSIX_HEADERS are POSIX.1-2017's own headers, for the same reason: raylib ships a Windows
+  # <dirent.h>.
+  POSIX_HEADERS = %w[
+    aio.h arpa/inet.h cpio.h dirent.h dlfcn.h fcntl.h fmtmsg.h fnmatch.h ftw.h glob.h grp.h iconv.h
+    langinfo.h libgen.h monetary.h mqueue.h ndbm.h net/if.h netdb.h netinet/in.h netinet/tcp.h
+    nl_types.h poll.h pthread.h pwd.h regex.h sched.h search.h semaphore.h spawn.h strings.h
+    sys/ipc.h sys/mman.h sys/msg.h sys/resource.h sys/select.h sys/sem.h sys/shm.h sys/socket.h
+    sys/stat.h sys/statvfs.h sys/time.h sys/times.h sys/types.h sys/uio.h sys/un.h sys/utsname.h
+    sys/wait.h syslog.h tar.h termios.h unistd.h utime.h utmpx.h wordexp.h
+  ].freeze
   SKIPPED_DIRS = %w[.git deps build out node_modules].freeze
   SKIPPED_DIR_PATTERN = /\Acmake-build-/
   APPROVED_BUILD_FILES = ['CMakeLists.txt', 'build.c', 'tools/build.c'].freeze
@@ -558,12 +575,13 @@ module ModernC
       includes = Hash.new { |hash, key| hash[key] = [] }
       project.sources.each do |source|
         source.lines.each_with_index do |line, index|
-          match = line.match(/\A\s*#\s*include\s*["<]([^">]+)[">]/)
+          match = line.match(/\A\s*#\s*include\s*(["<])([^">]+)[">]/)
           next unless match
+          next if match[1] == '<' && (C_STANDARD_HEADERS + POSIX_HEADERS).include?(match[2])
 
           # An include names a dependency header when it is a whole-component
           # suffix of its path, so <sys/wait.h> is not a dependency's lib/wait.h.
-          included = match[1]
+          included = match[2]
           owner, = dep_headers.fetch(File.basename(included), []).find do |_, path|
             path == included || path.end_with?("/#{included}")
           end

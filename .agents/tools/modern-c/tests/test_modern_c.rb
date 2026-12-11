@@ -84,6 +84,21 @@ class ModernCTest < Minitest::Test
     end
   end
 
+  def test_dep_leak_ignores_system_headers_a_dependency_shims
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, 'src'))
+      FileUtils.mkdir_p(File.join(dir, 'deps', 'ghostty', 'pkg', 'wuffs', 'include'))
+      %w[stdlib.h dirent.h].each do |shim|
+        File.write(File.join(dir, 'deps', 'ghostty', 'pkg', 'wuffs', 'include', shim), "#pragma once\n")
+      end
+      %w[a.c b.c].each do |file|
+        File.write(File.join(dir, 'src', file), "#include <stdlib.h>\n#include \"stdlib.h\"\n#include <dirent.h>\n")
+      end
+      sites = run_check(dir)['findings'].select { |f| f['rule'] == 'dep-leak' }.map { |f| [f['file'], f['line']] }
+      assert_equal [['src/a.c', 2], ['src/b.c', 2]], sites.sort
+    end
+  end
+
   def test_dep_leak_allows_one_wrapper_directory_below_src
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, 'deps', 'curl', 'include', 'curl'))
