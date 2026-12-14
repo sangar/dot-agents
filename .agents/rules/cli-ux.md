@@ -5,7 +5,7 @@ alwaysApply: true
 
 # CLI UX
 
-When creating, changing or reviewing a CLI, apply the `rich-terminal-ux` skill.
+When creating, changing or reviewing a CLI, apply the `rich-terminal-ux` skill; for a full-screen TUI, also apply `rich-tui-ux`.
 
 A CLI change is not done until both hold:
 

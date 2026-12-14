@@ -109,7 +109,7 @@ Use what the project already uses. Colour and a single `\r`-redrawn line need no
 | Ruby | stdlib `IO#tty?`, `io/console`; Thor's `say` and `yes?` on Thor CLIs | none |
 | C | libmc `terminal.h` (see `modern-c`) | none |
 
-Check the installed version's API before using it. Build a full-screen TUI only when the user navigates persistent state, such as a log browser or a dashboard.
+Check the installed version's API before using it. Build a full-screen TUI only when the user navigates persistent state, such as a log browser or a dashboard, and then follow `rich-tui-ux`.
 
 ## Test
 
