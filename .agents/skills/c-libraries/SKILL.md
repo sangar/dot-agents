@@ -48,7 +48,7 @@ One paragraph per capability, before implementation starts:
 
 Example, written before the store module existed:
 
-> S3: `aws-c-s3` is the official client and gives the full credential chain, parallel multipart and checksums. It is nine CMake repositories pinned in `deps.lock`, which is a large tree but builds with the project, and its async event-loop API shapes the store wrapper internally. The alternative is libcurl, also pinned, with hand-written SigV4, roughly 900 lines, testable against RustFS on both platforms, and without instance-metadata or SSO credentials. Both are confined to `src/s3.c`. Recommendation: `aws-c-s3` if the daemon will ever run on AWS infrastructure, libcurl otherwise. Say which now.
+> S3: `aws-c-s3` is the official client and gives the full credential chain, parallel multipart and checksums. It is nine CMake repositories pinned in `deps.lock`, a large tree whose sources `build.c` must list itself, and its async event-loop API shapes the store wrapper internally. The alternative is libcurl, also pinned, with hand-written SigV4, roughly 900 lines, testable against RustFS on both platforms, and without instance-metadata or SSO credentials. Both are confined to `src/s3.c`. Recommendation: `aws-c-s3` if the daemon will ever run on AWS infrastructure, libcurl otherwise. Say which now.
 
 ## Evaluation Checklist
 
@@ -57,7 +57,7 @@ Example, written before the store module existed:
 * **Language**: pure C, or C with an optional C++ build. A C++ library with a C wrapper is acceptable when nothing else exists.
 * **Portability**: builds on the project's target platforms with the project's compiler and C standard.
 * **Dependencies**: how many, and whether they are already in the project. Transitive dependency trees matter for build time and audit surface.
-* **Build**: CMake or plain sources the project can compile directly. Autotools-only or Makefile-only libraries fail unless their sources are simple enough to list in the project's build by hand.
+* **Build**: plain sources `build.c` can compile directly, whatever upstream builds with. A generated configuration header is made once by a script in `tools/` and committed, as `modern-c` rule 10 describes. A library whose sources cannot be listed by hand fails.
 * **Allocation**: allocator hooks that can route into the project's arenas, or few enough allocations that the wrapper can own them all. A library that allocates freely and hands out pointers the caller must free is a poor fit.
 * **API shape**: length-based or at least size-aware string APIs, no hidden global state, no hidden threads, no macro DSL required to use it. These fit the project's C style; see `c-best-practices`.
 * **Containment**: can the library be fully hidden behind one wrapper module, so its headers, types, error codes and macros never appear elsewhere? If not, say so in the decision report.
@@ -97,7 +97,7 @@ Regex, compression and the other Foundation capabilities the catalog below still
 | Need | Library | Notes |
 |------|---------|-------|
 | AWS S3 and compatible stores | libmc `mc/net/s3.h` | Default. Multipart uploads, retries, credentials found as the AWS tools find them, pooled connections. |
-| AWS S3, parallel transfers | `awslabs/aws-c-s3` | Official. Only when libmc's client lacks what a project needs, such as instance-metadata or SSO credentials. Multipart, SigV4, parallel transfers. Depends on `aws-c-common`, `aws-c-io`, `aws-c-http`, `aws-c-auth`, `aws-c-cal`, `aws-c-sdkutils`, `aws-checksums`, and `s2n-tls` on Linux. All CMake, all pinnable in `deps.lock`; the tree is large but it is source, which is the contract's preferred shape. Nothing in it is in Debian or Ubuntu, which is irrelevant when pinning source. |
+| AWS S3, parallel transfers | `awslabs/aws-c-s3` | Official. Only when libmc's client lacks what a project needs, such as instance-metadata or SSO credentials. Multipart, SigV4, parallel transfers. Depends on `aws-c-common`, `aws-c-io`, `aws-c-http`, `aws-c-auth`, `aws-c-cal`, `aws-c-sdkutils`, `aws-checksums`, and `s2n-tls` on Linux. All pinnable in `deps.lock`, with sources `build.c` lists itself since upstream builds with CMake; the tree is large but it is source, which is the contract's preferred shape. Nothing in it is in Debian or Ubuntu, which is irrelevant when pinning source. |
 | AWS HTTP, auth, event streams | `awslabs/aws-c-http`, `aws-c-auth`, `aws-c-event-stream` | Same family. For signing alone, libmc `mc/crypto/sigv4.h`. |
 | AWS all-in-one | `awslabs/aws-crt-cpp` is C++ | For pure C use the individual `aws-c-*` repos. |
 | Azure | `Azure/azure-sdk-for-c` | Official, embedded-oriented. |

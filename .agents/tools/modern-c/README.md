@@ -33,11 +33,11 @@ Without arguments and with JSON on stdin, the tool reads `{"command": "check", "
 | `errno` | 1 | `errno` outside `src/platform/` |
 | `malloc` | 1 | `malloc`, `calloc`, `realloc`, `free`, `strdup` outside files named `*arena*`, `*pool*`, `*alloc*` or `src/platform/` |
 | `nodiscard` | 1 | A function returning the project `Error` type declared in a header, or `static` in a `.c`, without `[[nodiscard]]` |
-| `warnings` | 1 | Build file lacks `-Wall`, `-Wextra`, or `-Werror`/`COMPILE_WARNING_AS_ERROR` |
-| `sanitizers` | 1 | Build file has no `-fsanitize=address` and `undefined` configuration |
-| `ndebug` | 1 | A build file defines `NDEBUG`, which removes `assert` from release builds, or a CMake build has no `-UNDEBUG` to undo the `-DNDEBUG` its release configurations add |
+| `warnings` | 1 | `build.c` lacks `-Wall`, `-Wextra` or `-Werror` |
+| `sanitizers` | 1 | `build.c` has no `-fsanitize=address` and `undefined` configuration |
+| `ndebug` | 1 | `build.c` defines `NDEBUG`, which removes `assert` from release builds |
 | `ascii-text` | 1 | Calls to `isalpha`, `isalnum`, `isupper`, `islower`, `toupper`, `tolower`, `strcasecmp`, `strncasecmp`, `str_lower_ascii` or `str_upper_ascii`, which break on æ, ø and å. Allow it on the line for protocol tokens such as HTTP headers |
-| `build-system` | 2 | Makefile, Meson, autotools or other unsupported build files; no CMakeLists.txt or build.c; or both |
+| `build-system` | 2 | CMake, Make, Meson, autotools or other build files besides `build.c`; no `build.c`; or both `build.c` and `tools/build.c` |
 | `layout` | 2 | Missing `src/`, `tests/` or `README.md`; a `vendor/` or `third_party/` directory |
 | `deps-lock` | 2 | `deps/` without `deps.lock`, directories without entries, malformed lines, content hash mismatch, an archive line with no source line of the same name and version |
 | `dep-leak` | 2 | A header from `deps/<name>/` included from a project header, or from more than one project file unless they share one directory below the top level, such as `src/net/`. `deps/libmc` is exempt: its headers are the project vocabulary |
@@ -90,7 +90,7 @@ The scanner works on preprocessed-free source text with comments and string lite
 * `global-mutable` misses function-pointer globals and declarations split across lines, and treats a pointer whose pointee is `const` but whose top-level qualifier is not as mutable, which is correct, while `static const char *name;` is reported.
 * `nodiscard` recognises the attribute only when spelled `[[nodiscard]]` or `warn_unused_result` on the same or preceding line.
 * `dep-leak` ignores a dependency header whose basename matches a project header, since the include is ambiguous.
-* `warnings` and `sanitizers` only look at the text of `CMakeLists.txt` and `build.c`; flags set in presets or toolchain files are not seen.
+* `warnings` and `sanitizers` only look at the text of `build.c`; flags it reads from elsewhere are not seen.
 
 ## Tests
 

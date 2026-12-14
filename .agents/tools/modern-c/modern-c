@@ -60,9 +60,9 @@ module ModernC
   ].freeze
   SKIPPED_DIRS = %w[.git deps build out node_modules].freeze
   SKIPPED_DIR_PATTERN = /\Acmake-build-/
-  APPROVED_BUILD_FILES = ['CMakeLists.txt', 'build.c', 'tools/build.c'].freeze
+  APPROVED_BUILD_FILES = ['build.c', 'tools/build.c'].freeze
   UNSUPPORTED_BUILD_FILES = %w[
-    Makefile GNUmakefile makefile meson.build configure.ac configure.in configure
+    CMakeLists.txt Makefile GNUmakefile makefile meson.build configure.ac configure.in configure
     premake5.lua xmake.lua SConstruct BUILD BUILD.bazel WORKSPACE
   ].freeze
   VENDOR_DIRS = %w[vendor third_party thirdparty external 3rdparty].freeze
@@ -456,7 +456,7 @@ module ModernC
 
       text = project.build_text
       required = { '-Wall' => /-Wall\b/, '-Wextra' => /-Wextra\b/,
-                   '-Werror' => /-Werror\b|COMPILE_WARNING_AS_ERROR/ }
+                   '-Werror' => /-Werror\b/ }
       required.reject { |_, pattern| text =~ pattern }.map do |flag, _|
         finding('warnings', "build does not enable #{flag}", file: project.build_files.first)
       end
@@ -474,27 +474,22 @@ module ModernC
     end
 
     def check_ndebug
-      findings = project.build_files.flat_map do |rel|
+      project.build_files.flat_map do |rel|
         project.read(rel).lines.each_with_index.filter_map do |line, index|
           next unless line =~ %r{[-/]D\s*NDEBUG\b|\bNDEBUG\b}
 
           finding('ndebug', 'build defines NDEBUG, which removes assert from release builds', file: rel, line: index + 1)
         end
       end
-      if project.build_files.include?('CMakeLists.txt') && project.build_text !~ /-UNDEBUG\b/
-        findings << finding('ndebug', "CMake's release configurations define NDEBUG; add -UNDEBUG to the compile options",
-                            file: 'CMakeLists.txt')
-      end
-      findings
     end
 
     def check_build_system
       present = UNSUPPORTED_BUILD_FILES.select { |rel| project.file_named?(rel) }
       findings = present.map do |rel|
-        finding('build-system', "unsupported build system #{rel}; use CMake or build.c", file: rel)
+        finding('build-system', "unsupported build system #{rel}; use tools/build.c", file: rel)
       end
       approved = project.build_files
-      findings << finding('build-system', 'no build system; add CMakeLists.txt or build.c') if approved.empty?
+      findings << finding('build-system', 'no build system; add tools/build.c') if approved.empty?
       if approved.size > 1
         findings << finding('build-system', "more than one build system: #{approved.join(', ')}")
       end

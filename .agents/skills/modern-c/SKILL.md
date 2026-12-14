@@ -1,6 +1,6 @@
 ---
 name: modern-c
-description: Project contract for writing C as a modern, self-contained language profile inspired by Go, Rust, Zig, Odin and Jai - one compiler family, one C standard, one build system, the libmc foundation library for shared code, pinned source dependencies fetched by the build, no global mutable state, one error model, explicit ownership, platform code isolated, warnings as errors and sanitizers on. Use when starting or restructuring a C project, adding a dependency, writing a reusable helper, choosing build or compiler settings, designing a module API, or reviewing a C codebase for legacy practices.
+description: Project contract for writing C as a modern, self-contained language profile inspired by Go, Rust, Zig, Odin and Jai - one compiler family, one C standard, one build system (build.c), the libmc foundation library for shared code, pinned source dependencies fetched by the build, no global mutable state, one error model, explicit ownership, platform code isolated, warnings as errors and sanitizers on. Use when starting or restructuring a C project, adding a dependency, writing a reusable helper, choosing build or compiler settings, designing a module API, or reviewing a C codebase for legacy practices.
 ---
 
 # Modern C
@@ -17,7 +17,7 @@ Not supported, and not to be accommodated with `#ifdef`:
 
 * K&R or pre-C11 code, compiler extensions outside the approved list
 * old GCC, old MSVC, exotic compilers
-* autotools, hand-maintained Makefiles, `./configure`
+* any build system but `build.c`: CMake, Make, Meson, autotools, `./configure`
 * system-wide installed dependencies and `-dev` packages
 * macro pseudo-languages
 * errno, global state, implicit ownership
@@ -36,18 +36,23 @@ Compilers:  clang >= 18 (primary), gcc >= 14, msvc >= 19.40 when Windows matters
 * Approved extensions only, listed in the README. Default list: `__attribute__((warn_unused_result))` where `[[nodiscard]]` is unavailable, `__builtin_expect`, statement expressions are not approved.
 * Cross-compile with `zig cc` as the C compiler when the primary toolchain cannot target a platform. It ships libc for every target and needs no SDK install.
 
-## 2. One Build System
+## 2. One Build System: `build.c`
 
-Pick one per project and never add a second. Default order:
-
-1. **CMake >= 3.25** when any dependency already ships CMake. Use presets; `FetchContent` is not used, the build fetches what `deps.lock` pins, see rule 10.
-2. **`build.c`** self-bootstrapping build program (nob style) when every dependency is plain source. The build description is C, the build tool is the compiler. libmc's `tools/build.c` is the reference implementation.
+Every project builds with `tools/build.c`, a build program in the nob style: the build description is C and the build tool is the compiler. `cc tools/build.c -o nob` once, then `./nob <command>`. Nothing else builds the project or its dependencies: no CMake, Make, Meson or shell build scripts beside it. libmc's `tools/build.c` is the reference implementation.
 
 **Translation units.** A program's own code is one translation unit, as in File Pilot: one `.c` file includes every other, the build compiles it whole on every run, and nothing tracks which file includes which header. File-scope names are unique across the program. A platform file whose OS headers clash with the program's names, as CoreServices' `Rect` and `Style` do, compiles as a unit of its own. A library shipped as a static archive, such as libmc, keeps one translation unit per module, so a program links only the modules it calls: built as one unit, libmc grows a program that calls one string function from 37 KB to 2.9 MB and makes it link every framework libmc uses. Dependencies compile apart from the project's code, once per version `deps.lock` pins: their objects are rebuilt when `deps.lock`, the compiler or a compile command changes, never because one of the project's headers did. libmc's `tools/build.c` does both, and its test program is one unit.
 
-Required targets in either: `build`, `test`, `check` (warnings, static analysis), `clean`, `ci`. `ci` runs `build`, `test` and `check` plus the cross-compiled builds, and is run locally before every push. It is the project's CI. Never add cloud CI config; an existing workflow stays, but it is not the gate, see the `local-ci` rule.
+Required commands: `build`, `test`, `check` (warnings, static analysis), `clean`, `ci`. `ci` runs `build`, `test` and `check` plus the cross-compiled builds, and is run locally before every push. It is the project's CI. Never add cloud CI config; an existing workflow stays, but it is not the gate, see the `local-ci` rule.
 
-A project that produces an executable also has `install` and `uninstall`. `install` copies the release binary to `$PREFIX/bin`, default `~/.local`, overridable, with `DESTDIR` honoured for packaging, and nothing else: no config files, no daemons, no edits to shell profiles. `uninstall` removes exactly what `install` placed. CMake's `install()` covers the first; it has no uninstall, so add a target that removes the paths in `install_manifest.txt`. In `build.c`, both are subcommands.
+A project that produces an executable also has `install` and `uninstall`. `install` copies the release binary to `$PREFIX/bin`, default `~/.local`, overridable, with `DESTDIR` honoured for packaging, and nothing else: no config files, no daemons, no edits to shell profiles. `uninstall` removes exactly what `install` placed.
+
+**Output.** `nob` is a CLI and follows `rich-terminal-ux`. It cannot use libmc's `terminal.h`, since it runs before libmc is fetched, so it checks `isatty` and writes the escapes itself. For a build that means:
+
+* Everything the build reports goes to stderr. stdout is kept for data a script asks for.
+* A task list of the steps, with the same verbs in the summary: `Fetch libmc`, `Compile 37/120`, `Link app`, `Run tests 212/212`. Each step ends done, failed or skipped, with its time, and the run ends with one summary line.
+* Plain mode when stderr is not a terminal, `TERM=dumb` or `CI` is set: one line per finished step, no colour, no `\r`. Colour follows `NO_COLOR` and `FORCE_COLOR`, and `-fdiagnostics-color=always` goes to the compiler only when colour is on, since the build captures its output.
+* Compiler commands print only with `--verbose`. A failed compile prints that compiler's diagnostics whole, never interleaved with parallel jobs, then the command that failed and what to run next.
+* Exit codes: 0 success, 1 a failed step, 2 an unknown command or flag, 130 on Ctrl-C after stopping the compiler jobs. `-h` and `--help` list the commands.
 
 Cross-compilation is a requirement, not a feature. The build must produce at least:
 
@@ -69,7 +74,6 @@ project/
 ├── tests/
 ├── tools/          build.c, scripts, generators
 ├── deps.lock       name, version, upstream URL, content hash per dependency
-├── CMakeLists.txt or build.c
 └── README.md       profile declaration: standard, compilers, targets, level
 ```
 
@@ -161,7 +165,7 @@ Borrowed from Zig: `deps.lock` pins every dependency by the hash of its content,
 * `deps.lock` records one line per dependency, `name version url sha256:<hash>`, and one line per platform for each prebuilt archive. The hash is `modern-c hash` of the unpacked directory, so it does not depend on how the archive was packed.
 * The URL is a `.tar.gz` with one top-level directory. For third-party code it is a release asset of the project's GitHub repository, tagged `deps-<name>-<version>`: the pinned upstream source trimmed to what the build compiles plus its license, with the upstream URL in the release notes. Upstream links break; the project's own do not. Assets are never replaced; changed content gets a new version. For a repository the user controls, such as libmc, it can be GitHub's archive of a commit, `https://github.com/<owner>/<repo>/archive/<commit>.tar.gz`.
 * `deps/` is in `.gitignore`. The build fetches `deps/<name>/` when it is missing or does not match its hash, refuses an archive that does not match, and says what it needs when the network or `curl` is missing. Updating a dependency is publishing its new archive and committing its lock line. libmc's `tools/build.c` and `tools/publish-dep.sh` are the reference.
-* Dependencies build with the project's build system. If upstream uses CMake, its `CMakeLists.txt` is used via `add_subdirectory`. If it uses anything else, the project builds its sources directly. A dependency that is itself a project under this contract, such as libmc, builds with its own build program, which fetches its dependencies into its own `deps/`; the hash skips the `deps/`, `out/` and `nob` at the top of a dependency, since that build creates them.
+* Dependencies build with `build.c`, which compiles their sources directly; upstream's own build system never runs. A configuration header that upstream generates is generated once by a script in `tools/` and committed next to the wrapper, as libmc's `tools/curl-config.sh` does for curl. A dependency that is itself a project under this contract, such as libmc, builds with its own build program, which fetches its dependencies into its own `deps/`; the hash skips the `deps/`, `out/` and `nob` at the top of a dependency, since that build creates them.
 * **Prebuilt archives.** A dependency whose source build needs its own configuration step, such as curl or mbedTLS, may also ship as a static archive per platform, as a cache of building it from source:
   * `./nob deps` builds it from the fetched source with the project's configuration and zig, deterministically, so a rebuild gives the same hash.
   * It is published as a release asset of the project's GitHub repository, tagged `deps-<name>-<version>`, with the dependency's license inside. Assets are never replaced; a changed archive gets a new tag.
@@ -239,7 +243,7 @@ Flags, always on:
 
 Debug and `ci` builds add `-fsanitize=address,undefined -fno-omit-frame-pointer`. `ci` also runs the tests under the sanitizers, and at Level 3 `clang-tidy` with the project's checks file.
 
-Release builds keep `assert`. `NDEBUG` is never defined, so bounds and invariant checks ship, as Go, Rust and Odin ship theirs. CMake's release configurations add `-DNDEBUG`; add `-UNDEBUG` to the project's compile options to undo it. Where profiling shows a check in a hot loop costs, assert the lengths once before the loop so the compiler can remove the checks inside it.
+Release builds keep `assert`. `NDEBUG` is never defined, so bounds and invariant checks ship, as Go, Rust and Odin ship theirs. Where profiling shows a check in a hot loop costs, assert the lengths once before the loop so the compiler can remove the checks inside it.
 
 Bytes from outside the process go through one decoder per format, which checks every length, count, tag and offset before it returns a value or an `Error`. Code after it trusts the value: a bad one there is a programmer error, asserted, not an `Error`.
 
@@ -292,11 +296,12 @@ It covers the mechanical rules below with file and line. Suppress a finding only
 * every allocating function takes an `Arena *` or is named `create` or `clone`
 * every helper that is not specific to the project is in libmc, or in an open libmc PR the user has been told about
 * Swift, C++ or other language bridging lives in one module in the project, and no libmc change exists for its sake
-* every new dependency is in `deps/`, in `deps.lock`, behind one wrapper, and builds with the project's build system
+* every new dependency is in `deps/`, in `deps.lock`, behind one wrapper, and builds from source with `build.c`
 * a program's own code and its tests are each one translation unit; a library keeps one per module; dependencies are not rebuilt by a change to the project's headers
 * text is compared, cased and sorted with libmc's Unicode functions, and tests cover æ, ø and å
 * external bytes go through one decoder that checks them completely before use
 * no build configuration leaves `NDEBUG` defined
 * `ci` passes locally with sanitizers
+* `./nob` output follows `rich-terminal-ux`: plain when piped or in CI, diagnostics never interleaved, exit codes 0, 1, 2 and 130
 * a project that produces an executable has `install` and `uninstall`, and `uninstall` leaves nothing behind
 * the README's profile declaration is still true

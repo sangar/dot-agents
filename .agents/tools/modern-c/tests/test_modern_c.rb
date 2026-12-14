@@ -46,19 +46,18 @@ class ModernCTest < Minitest::Test
       ['layout', nil, nil],
       ['malloc', 'src/main.c', 33],
       ['malloc', 'src/main.c', 37],
-      ['ndebug', 'CMakeLists.txt', 3],
-      ['ndebug', 'CMakeLists.txt', nil],
+      ['ndebug', 'tools/build.c', 3],
       ['nodiscard', 'src/other.c', 4],
       ['nodiscard', 'src/store.h', 8],
       ['platform-header', 'src/main.c', 3],
       ['platform-ifdef', 'src/main.c', 11],
       ['readme-profile', 'README.md', nil],
       ['readme-profile', 'README.md', nil],
-      ['sanitizers', 'CMakeLists.txt', nil],
+      ['sanitizers', 'tools/build.c', nil],
       ['stdc-version', 'src/main.c', 7],
-      ['warnings', 'CMakeLists.txt', nil],
-      ['warnings', 'CMakeLists.txt', nil],
-      ['warnings', 'CMakeLists.txt', nil]
+      ['warnings', 'tools/build.c', nil],
+      ['warnings', 'tools/build.c', nil],
+      ['warnings', 'tools/build.c', nil]
     ]
     assert_equal expected.sort_by(&:to_s), sites.sort_by(&:to_s)
     refute result['success']
@@ -154,7 +153,8 @@ class ModernCTest < Minitest::Test
 
   def test_build_output_directory_is_not_a_bazel_build_file
     Dir.mktmpdir do |dir|
-      File.write(File.join(dir, 'CMakeLists.txt'), '')
+      FileUtils.mkdir_p(File.join(dir, 'tools'))
+      File.write(File.join(dir, 'tools', 'build.c'), '')
       FileUtils.mkdir_p(File.join(dir, 'build'))
       result = run_check(dir, '--level', '2')
       assert_empty result['findings'].select { |f| f['rule'] == 'build-system' }
