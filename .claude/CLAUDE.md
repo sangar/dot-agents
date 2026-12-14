@@ -1,6 +1,8 @@
 @~/.agents/AGENTS.md
 
-Make it as simple as possible, but not simpler.
+Verify each claim you might have.
+
+Make code as simple as possible, but not simpler.
 
 Give me the bare-minimum version of your response.
 

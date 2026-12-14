@@ -10,7 +10,9 @@ Skills live in `~/.agents/skills/<name>/SKILL.md`. Claude Code discovers them th
 Project rules are located in `.agents/rules/` to provide persistent context for the AI agent.
 Global rules are located in `~/.agents/rules/` to provide persistent context for the AI agent. Claude Code loads every file there through `~/.claude/rules`, a symlink to that directory.
 
-Make it as simple as possible, but not simpler.
+Verify each claim you might have.
+
+Make code as simple as possible, but not simpler.
 
 Give me the bare-minimum version of your response.
 
