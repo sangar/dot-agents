@@ -40,12 +40,12 @@ Without arguments and with JSON on stdin, the tool reads `{"command": "check", "
 | `build-system` | 2 | CMake, Make, Meson, autotools or other build files besides `build.c`; no `build.c`; or both `build.c` and `tools/build.c` |
 | `layout` | 2 | Missing `src/`, `tests/` or `README.md`; a `vendor/` or `third_party/` directory |
 | `deps-lock` | 2 | `deps/` without `deps.lock`, directories without entries, malformed lines, content hash mismatch, an archive line with no source line of the same name and version |
-| `dep-leak` | 2 | A header from `deps/<name>/` included from a project header, or from more than one project file unless they share one directory below the top level, such as `src/net/`. `deps/libmc` is exempt: its headers are the project vocabulary |
+| `dep-leak` | 2 | A header from `deps/<name>/` included from a project header, or from more than one project file unless they share one directory below the top level, such as `src/net/`. `deps/libmc` and `deps/libtui` are exempt: their headers are the project vocabulary |
 | `readme-profile` | 2 | README does not state the C standard or the Modern C level |
 | `clang-tidy` | 3 | No `.clang-tidy` file |
 | `fuzz` | 3 | No `tests/fuzz/` directory |
 
-Files under `deps/`, `build/`, `out/`, `cmake-build-*/` and `.git/` are not scanned. [libmc](https://github.com/sangar/libmc) is pinned as `deps/libmc` in `deps.lock` like any dependency, but it may be included from anywhere.
+Files under `deps/`, `build/`, `out/`, `cmake-build-*/` and `.git/` are not scanned. [libmc](https://github.com/sangar/libmc) and [libtui](https://github.com/sangar/libtui) are pinned as `deps/libmc` and `deps/libtui` in `deps.lock` like any dependency, but they may be included from anywhere.
 
 ## Suppressing a finding
 

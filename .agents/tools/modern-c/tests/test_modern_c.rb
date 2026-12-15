@@ -98,6 +98,20 @@ class ModernCTest < Minitest::Test
     end
   end
 
+  def test_dep_leak_exempts_libmc_and_libtui
+    Dir.mktmpdir do |dir|
+      { 'libmc' => 'mc/text/str.h', 'libtui' => 'tui/screen.h' }.each do |name, header|
+        FileUtils.mkdir_p(File.join(dir, 'deps', name, 'include', File.dirname(header)))
+        File.write(File.join(dir, 'deps', name, 'include', header), "#pragma once\n")
+      end
+      FileUtils.mkdir_p(File.join(dir, 'src'))
+      %w[src/app.h src/app.c src/ui.c].each do |file|
+        File.write(File.join(dir, file), "#include \"mc/text/str.h\"\n#include \"tui/screen.h\"\n")
+      end
+      assert_empty run_check(dir)['findings'].select { |f| f['rule'] == 'dep-leak' }
+    end
+  end
+
   def test_dep_leak_allows_one_wrapper_directory_below_src
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(File.join(dir, 'deps', 'curl', 'include', 'curl'))

@@ -40,7 +40,7 @@ module ModernC
     isalpha isalnum isupper islower toupper tolower strcasecmp strncasecmp str_lower_ascii str_upper_ascii
   ].freeze
   ALLOCATOR_FILE = /arena|pool|alloc/
-  FOUNDATION_DEPS = %w[libmc].freeze
+  FOUNDATION_DEPS = %w[libmc libtui].freeze
   # C_STANDARD_HEADERS are the C23 library's headers. <stdlib.h> names the C library's even when
   # a dependency ships a shim of that name, as libghostty-vt does for wuffs.
   C_STANDARD_HEADERS = %w[
