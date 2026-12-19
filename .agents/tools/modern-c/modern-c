@@ -279,7 +279,6 @@ module ModernC
     def initialize(project)
       @files = project.sources.select { |source| source.relative.start_with?(*MODULE_ROOTS) }
       @headers = files.select(&:header?).to_h { |source| [source.relative, source] }
-      @source_modules = files.reject(&:header?).map { |source| module_of(source) }
       @edges = Hash.new { |hash, key| hash[key] = {} }
       @includes = Hash.new { |hash, key| hash[key] = [] }
       files.each { |source| add_includes(source) }
@@ -300,9 +299,9 @@ module ModernC
       name = source.relative.sub(/\.[ch]\z/, '')
       return name.delete_prefix('src/') unless name.start_with?('include/')
 
-      # A library's include/mc/text/str.h belongs with src/text/str.c.
-      parts = name.delete_prefix('include/').split('/')
-      parts.each_index.map { |i| parts[i..].join('/') }.find { |key| @source_modules.include?(key) } || parts.join('/')
+      # A library's headers sit in include/<library>/, so include/mc/text/str.h
+      # belongs with src/text/str.c.
+      name.delete_prefix('include/').split('/', 2).last
     end
 
     def self.subsystem(name)
