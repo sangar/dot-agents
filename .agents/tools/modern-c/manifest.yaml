@@ -1,6 +1,6 @@
 name: modern-c
 version: 0.1.0
-description: Check a C project against the modern-c contract and compute deps.lock content hashes
+description: Check a C project against the modern-c contract, print its module graph and compute deps.lock content hashes
 
 entrypoint:
   type: ruby

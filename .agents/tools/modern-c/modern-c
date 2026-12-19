@@ -21,6 +21,9 @@ module ModernC
     'sanitizers' => 1,
     'ndebug' => 1,
     'ascii-text' => 1,
+    'module-cycle' => 1,
+    'internal-header' => 1,
+    'hidden-dependency' => 1,
     'build-system' => 2,
     'layout' => 2,
     'deps-lock' => 2,
@@ -117,12 +120,13 @@ module ModernC
   end
 
   def self.strip_comments_and_strings(text)
+    chars = text.chars # Indexing a UTF-8 String by position is O(n).
     out = +''
     state = :code
     i = 0
-    while i < text.length
-      c = text[i]
-      nxt = text[i + 1]
+    while i < chars.length
+      c = chars[i]
+      nxt = chars[i + 1]
       case state
       when :code
         if c == '/' && nxt == '*'
@@ -260,22 +264,252 @@ module ModernC
     end
   end
 
+  # ModuleGraph is the include graph of the program's own code. A module is a
+  # source file and its header under src/ or include/, named by its path below
+  # src/ without the extension, and its subsystem is the directory of that
+  # name. An edge is an #include of another module's header. Including a .c
+  # file, as a single translation unit does, is not an edge.
+  class ModuleGraph
+    Site = Struct.new(:file, :line, :header)
+    INCLUDE = /\A\s*#\s*include\s*["<]([^">]+)[">]/
+    MODULE_ROOTS = %w[src/ include/].freeze
+
+    attr_reader :files, :edges
+
+    def initialize(project)
+      @files = project.sources.select { |source| source.relative.start_with?(*MODULE_ROOTS) }
+      @headers = files.select(&:header?).to_h { |source| [source.relative, source] }
+      @source_modules = files.reject(&:header?).map { |source| module_of(source) }
+      @edges = Hash.new { |hash, key| hash[key] = {} }
+      @includes = Hash.new { |hash, key| hash[key] = [] }
+      files.each { |source| add_includes(source) }
+    end
+
+    def modules
+      files.map { |source| module_of(source) }.uniq.sort
+    end
+
+    # included_headers are the headers some file includes. One that none
+    # does, such as a stub of a system header for cross builds, declares
+    # nothing the program's code sees.
+    def included_headers
+      @includes.values.flatten.uniq.map { |path| @headers[path] }
+    end
+
+    def module_of(source)
+      name = source.relative.sub(/\.[ch]\z/, '')
+      return name.delete_prefix('src/') unless name.start_with?('include/')
+
+      # A library's include/mc/text/str.h belongs with src/text/str.c.
+      parts = name.delete_prefix('include/').split('/')
+      parts.each_index.map { |i| parts[i..].join('/') }.find { |key| @source_modules.include?(key) } || parts.join('/')
+    end
+
+    def self.subsystem(name)
+      File.dirname(name)
+    end
+
+    # reachable is the set of modules whose headers source sees: those it
+    # includes, directly or through other headers, and its own.
+    def reachable(source)
+      seen = {}
+      queue = [source.relative]
+      until queue.empty?
+        @includes.fetch(queue.shift, []).each do |header|
+          next if seen[header]
+
+          seen[header] = true
+          queue << header
+        end
+      end
+      seen.keys.to_h { |header| [module_of(@headers[header]), true] }.merge(module_of(source) => true)
+    end
+
+    # subsystem_edges are the edges between modules of different subsystems,
+    # keyed by subsystem. Files at the top of src/ are not a subsystem.
+    def subsystem_edges
+      result = Hash.new { |hash, key| hash[key] = {} }
+      edges.each do |from, targets|
+        targets.each do |to, site|
+          a = ModuleGraph.subsystem(from)
+          b = ModuleGraph.subsystem(to)
+          result[a][b] ||= site unless a == b || [a, b].include?('.')
+        end
+      end
+      result
+    end
+
+    # cycles returns each strongly connected component of graph, sorted, with
+    # one cycle through it as a path whose first and last node are the same.
+    def self.cycles(graph)
+      components(graph).select { |nodes| nodes.size > 1 }.map do |nodes|
+        members = nodes.sort
+        [members, cycle_through(graph, members.first, members.to_h { |node| [node, true] })]
+      end
+    end
+
+    def self.components(graph)
+      index = {}
+      low = {}
+      stack = []
+      on_stack = {}
+      result = []
+      visit = lambda do |node|
+        index[node] = low[node] = index.size
+        stack << node
+        on_stack[node] = true
+        graph.fetch(node, {}).each_key do |next_node|
+          if !index.key?(next_node)
+            visit.call(next_node)
+            low[node] = [low[node], low[next_node]].min
+          elsif on_stack[next_node]
+            low[node] = [low[node], index[next_node]].min
+          end
+        end
+        next unless low[node] == index[node]
+
+        component = []
+        loop do
+          member = stack.pop
+          on_stack.delete(member)
+          component << member
+          break if member == node
+        end
+        result << component
+      end
+      graph.keys.sort.each { |node| visit.call(node) unless index.key?(node) }
+      result
+    end
+
+    def self.cycle_through(graph, start, members)
+      previous = { start => nil }
+      queue = [start]
+      until queue.empty?
+        node = queue.shift
+        graph.fetch(node, {}).each_key.sort.each do |next_node|
+          next unless members[next_node]
+          return path_to(previous, node) + [start] if next_node == start
+          next if previous.key?(next_node)
+
+          previous[next_node] = node
+          queue << next_node
+        end
+      end
+    end
+
+    def self.path_to(previous, node)
+      path = []
+      while node
+        path.unshift(node)
+        node = previous[node]
+      end
+      path
+    end
+
+    def to_dot
+      cyclic = ModuleGraph.components(edges).select { |nodes| nodes.size > 1 }
+                          .flat_map { |nodes| nodes.map { |node| [node, nodes] } }.to_h
+      lines = ['digraph modules {', '  rankdir=LR;', '  node [shape=box];']
+      modules.group_by { |name| ModuleGraph.subsystem(name) }.sort.each do |subsystem, names|
+        nodes = names.map { |name| "#{name.inspect};" }.join(' ')
+        lines << (subsystem == '.' ? "  #{nodes}" : "  subgraph #{"cluster_#{subsystem}".inspect} { label=#{subsystem.inspect}; #{nodes} }")
+      end
+      edges.sort.each do |from, targets|
+        targets.keys.sort.each do |to|
+          style = cyclic[from]&.include?(to) ? ' [color=red]' : ''
+          lines << "  #{from.inspect} -> #{to.inspect}#{style};"
+        end
+      end
+      (lines << '}').join("\n")
+    end
+
+    private
+
+    def add_includes(source)
+      from = module_of(source)
+      source.lines.each_with_index do |line, index|
+        match = line.match(INCLUDE)
+        next unless match && source.code_lines[index] =~ /\A\s*#\s*include/
+
+        header = resolve(source, match[1])
+        next unless header
+
+        @includes[source.relative] << header.relative
+        to = module_of(header)
+        edges[from][to] ||= Site.new(source.relative, index + 1, header.relative) unless to == from
+      end
+      edges[from] # A module without includes is still a node.
+    end
+
+    # resolve finds the project header an include names, searching the
+    # including file's directory, then src/ and include/, as -I would.
+    def resolve(source, included)
+      directory = File.dirname(source.relative)
+      candidates = [File.expand_path(included, "/#{directory}").delete_prefix('/')] +
+                   MODULE_ROOTS.map { |root| "#{root}#{included}" }
+      @headers[candidates.find { |path| @headers.key?(path) }]
+    end
+  end
+
+  # declared_names are the functions and typedef names a header declares at
+  # file scope. A function's name ends in "(", so it matches only a call.
+  def self.declared_names(text)
+    code = strip_comments_and_strings(text).lines.reject { |line| line =~ /\A\s*#/ }.join
+    names = []
+    statement = +''
+    depth = 0
+    code.each_char do |c|
+      case c
+      when '{' then depth += 1
+      when '}'
+        depth -= 1
+        if depth.zero? && statement =~ /\)\s*\z/
+          names << declared_name(statement)
+          statement = +''
+        end
+      when ';'
+        if depth.zero?
+          names << declared_name(statement)
+          statement = +''
+        end
+      else
+        statement << c if depth.zero?
+      end
+    end
+    names.compact.uniq
+  end
+
+  def self.declared_name(statement)
+    text = statement.gsub(/\[\[.*?\]\]/m, ' ').gsub(/__attribute__\s*\(\(.*?\)\)/m, ' ').strip
+    if text.start_with?('typedef')
+      text[/\(\s*\*\s*([A-Za-z_]\w*)\s*\)/, 1] || text[/([A-Za-z_]\w*)\s*(\[[^\]]*\]\s*)*\z/, 1]
+    elsif text.include?('(')
+      text[/([A-Za-z_]\w*)\s*\(/, 1]&.+('(')
+    end
+  end
+
   class Checker
     def initialize(project, error_type: 'Error')
       @project = project
       @error_type = error_type
     end
 
+    def run_rules(rules)
+      rules.flat_map { |rule| send("check_#{rule.tr('-', '_')}") }
+           .reject { |finding| allowed?(finding) }
+    end
+
     def run(level)
-      RULE_LEVELS.select { |_, rule_level| rule_level <= level }
-                 .keys
-                 .flat_map { |rule| send("check_#{rule.tr('-', '_')}") }
-                 .reject { |finding| allowed?(finding) }
+      run_rules(RULE_LEVELS.select { |_, rule_level| rule_level <= level }.keys)
     end
 
     private
 
     attr_reader :project, :error_type
+
+    def graph
+      @graph ||= ModuleGraph.new(project)
+    end
 
     def finding(rule, message, file: nil, line: nil)
       Finding.new(rule: rule, file: file, line: line, message: message)
@@ -419,6 +653,69 @@ module ModernC
 
           findings << finding('ascii-text', "#{name} handles ASCII letters only and breaks on æ, ø and å; " \
                                             'use libmc Unicode text functions, or allow it for protocol tokens',
+                              file: source.relative, line: number)
+        end
+      end
+      findings
+    end
+
+    def check_module_cycle
+      cycle_findings(graph.edges, 'modules') + cycle_findings(graph.subsystem_edges, 'subsystems')
+    end
+
+    def cycle_findings(edges, kind)
+      ModuleGraph.cycles(edges).map do |members, path|
+        site = edges[path[0]][path[1]]
+        others = members - path
+        also = others.empty? ? '' : "; the cycle also takes in #{others.join(', ')}"
+        finding('module-cycle', "#{kind} include each other: #{path.join(' -> ')}#{also}; move what they share " \
+                                'into a module they all include, or pass it in from above',
+                file: site.file, line: site.line)
+      end
+    end
+
+    def check_internal_header
+      graph.edges.values.flat_map(&:values).filter_map do |site|
+        owner = site.header[%r{\A(.*/)internal/}, 1]
+        next unless owner && !site.file.start_with?(owner)
+
+        finding('internal-header', "#{site.header} is internal to #{owner}; include that subsystem's interface " \
+                                   'headers instead', file: site.file, line: site.line)
+      end
+    end
+
+    # check_hidden_dependency reports a name a module uses from another
+    # module's header without including it, which only compiles because one
+    # translation unit already saw the declaration.
+    def check_hidden_dependency
+      owners = Hash.new { |hash, key| hash[key] = [] }
+      graph.included_headers.each do |header|
+        ModernC.declared_names(header.text).each { |name| owners[name] << [graph.module_of(header), header.relative] }
+      end
+      graph.files.flat_map { |source| hidden_uses(source, owners) }
+    end
+
+    def hidden_uses(source, owners)
+      reachable = graph.reachable(source)
+      reported = {}
+      findings = []
+      source.each_code_line do |line, number|
+        next if line =~ /\A\s*#/
+
+        line.scan(/[A-Za-z_]\w*/) do
+          use = Regexp.last_match
+          next if use.pre_match =~ /(\.|->|\b(struct|enum|union))\s*\z/
+
+          name = use.post_match =~ /\A\s*\(/ ? "#{use[0]}(" : use[0]
+          declared = owners.fetch(name, [])
+          next if declared.empty? || declared.any? { |owner, _| reachable.include?(owner) }
+
+          owner, header = declared.first
+          next if reported[owner]
+
+          reported[owner] = true
+          findings << finding('hidden-dependency', "uses #{use[0]} from #{header} without including it; " \
+                                                   'one translation unit hides the dependency',
                               file: source.relative, line: number)
         end
       end
@@ -637,10 +934,12 @@ module ModernC
 
       Commands:
         check [path]   Check a C project against the modern-c contract (default path: .)
+        graph [path]   Print the module include graph as Graphviz DOT; cycles are red
         hash <dir>     Print the deps.lock content hash of a directory
 
       Options:
         --level N          Check rules up to level N (1, 2 or 3); default is the README's declared level, else 2
+        --only RULES       Check only these comma-separated rules, whatever their level
         --format FORMAT    text or json; default is text
         --error-type NAME  Name of the project error enum; default is Error
         --version
@@ -666,6 +965,7 @@ module ModernC
       argv = json_argv(stdin, options) if argv.empty? && !stdin.tty?
       parser = OptionParser.new do |opts|
         opts.on('--level N', Integer) { |n| options[:level] = n }
+        opts.on('--only RULES', Array) { |rules| options[:only] = rules }
         opts.on('--format FORMAT', %w[text json]) { |f| options[:format] = f }
         opts.on('--error-type NAME') { |n| options[:error_type] = n }
         opts.on('--version') { @stdout.puts(VERSION); return 0 }
@@ -674,6 +974,7 @@ module ModernC
       rest = parser.parse(argv)
       case rest.first
       when 'check' then check(rest[1] || '.', options)
+      when 'graph' then graph(rest[1] || '.')
       when 'hash' then hash(rest[1])
       else usage_error(rest.first ? "unknown command #{rest.first}" : 'missing command')
       end
@@ -702,8 +1003,12 @@ module ModernC
       level = options[:level] || project.declared_level || 2
       return usage_error('level must be 1, 2 or 3') unless (1..3).cover?(level)
 
-      findings = Checker.new(project, error_type: options[:error_type]).run(level)
-                        .sort_by { |f| [f.file.to_s, f.line.to_i, f.rule] }
+      unknown = (options[:only] || []) - RULE_LEVELS.keys
+      return usage_error("unknown rule #{unknown.join(', ')}") unless unknown.empty?
+
+      checker = Checker.new(project, error_type: options[:error_type])
+      findings = (options[:only] ? checker.run_rules(options[:only]) : checker.run(level))
+                 .sort_by { |f| [f.file.to_s, f.line.to_i, f.rule] }
       options[:format] == 'json' ? print_json(project, level, findings) : print_text(project, level, findings)
       findings.empty? ? 0 : 1
     end
@@ -724,6 +1029,13 @@ module ModernC
                      'findings' => findings.map(&:to_h),
                      'summary' => summary
                    ))
+    end
+
+    def graph(path)
+      return usage_error("#{path} is not a directory") unless File.directory?(path)
+
+      @stdout.puts(ModuleGraph.new(Project.new(path)).to_dot)
+      0
     end
 
     def hash(dir)

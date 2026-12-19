@@ -42,7 +42,9 @@ Every project builds with `tools/build.c`, a build program in the nob style: the
 
 **Translation units.** A program's own code is one translation unit, as in File Pilot: one `.c` file includes every other, the build compiles it whole on every run, and nothing tracks which file includes which header. File-scope names are unique across the program. A platform file whose OS headers clash with the program's names, as CoreServices' `Rect` and `Style` do, compiles as a unit of its own. A library shipped as a static archive, such as libmc, keeps one translation unit per module, so a program links only the modules it calls: built as one unit, libmc grows a program that calls one string function from 37 KB to 2.9 MB and makes it link every framework libmc uses. Dependencies compile apart from the project's code, once per version `deps.lock` pins: their objects are rebuilt when `deps.lock`, the compiler or a compile command changes, never because one of the project's headers did. libmc's `tools/build.c` does both, and its test program is one unit.
 
-Required commands: `build`, `test`, `check` (warnings, static analysis), `clean`, `ci`. `ci` runs `build`, `test` and `check` plus the cross-compiled builds, and is run locally before every push. It is the project's CI. Never add cloud CI config; an existing workflow stays, but it is not the gate, see the `local-ci` rule.
+**Build time is a budget.** A slow build is a performance bug: measure it, then cut it. The README states the budget for a full debug build of the project's own code and the machine it holds on, default 2 seconds. Debug builds use `-O0` and no LTO; optimisation is for release. Over budget, first find where the time goes with clang's `-ftime-trace` and cut heavy headers by rule 4. Still over, split the program into the fewest units that bring it back, one per subsystem of rule 17, compiled in parallel and all rebuilt on every run. Incremental dependency tracking, precompiled headers and compiler caches come after that, and only when a measurement shows they pay.
+
+Required commands: `build`, `test`, `check` (warnings, static analysis, the module graph rules), `graph` (rule 17), `clean`, `ci`. `ci` runs `build`, `test` and `check` plus the cross-compiled builds, and is run locally before every push. It is the project's CI. Never add cloud CI config; an existing workflow stays, but it is not the gate, see the `local-ci` rule.
 
 A project that produces an executable also has `install` and `uninstall`. `install` copies the release binary to `$PREFIX/bin`, default `~/.local`, overridable, with `DESTDIR` honoured for packaging, and nothing else: no config files, no daemons, no edits to shell profiles. `uninstall` removes exactly what `install` placed.
 
@@ -74,7 +76,7 @@ project/
 ├── tests/
 ├── tools/          build.c, scripts, generators
 ├── deps.lock       name, version, upstream URL, content hash per dependency
-└── README.md       profile declaration: standard, compilers, targets, level
+└── README.md       profile declaration: standard, compilers, targets, build budget, level
 ```
 
 Clone, build, test must work on a fresh machine with only the compiler installed.
@@ -94,6 +96,7 @@ bool   image_resize(Image *image, size_t width, size_t height);
 * One header per module, same base name as the `.c` file.
 * No implementation details, no helper macros, no inline functions beyond trivial accessors.
 * Include what you use. No umbrella headers.
+* A header includes only what its own declarations need. A type it uses only through a pointer is forward-declared, `typedef struct Store Store;`, and the `.c` includes the full header. Every include in a header becomes a dependency of every file that includes it, in the graph of rule 17 and in each unit's compile.
 * `#pragma once` is approved. Include guards are also fine. Pick one per project.
 * A comment above each declaration states the contract: what it returns, who owns it, what fails. libmc's headers are the model.
 
@@ -228,6 +231,8 @@ Allowed:
 
 Not allowed: function-like macros as a substitute for functions, macro-generated declarations, X-macros, macro DSLs. Use `static inline` functions and plain code. A dependency's macros stay inside its wrapper.
 
+**Generate instead.** One fact needed in several forms, such as an enum and its names, a command table and its help, or a file embedded as bytes, is declared once and the other forms are generated, where X-macros would keep them in step. A generator is an ordinary C program in `tools/`, run by `build.c` before it compiles. It writes readable, deterministic C into `out/`, compiled under the same flags as the rest. Generate to remove repetition that exists, never to invent a language.
+
 ## 13. Platform Code at the Edge
 
 libmc's `mc/platform/platform.h` is the platform layer: clock, threads, files, directories, processes, environment, signals and sockets, in portable types. Use it before writing any OS call.
@@ -268,12 +273,26 @@ Code that works on ASCII breaks on the first æ, ø or å. Handle them from the 
 * Source files are UTF-8, and literals may contain æ, ø and å directly.
 * Tests that touch text include æ, ø and å in both cases, and "å" in decomposed form.
 
-## 17. Declare the Level
+## 17. Modules Form a Directed Acyclic Graph
+
+The rules above constrain each module on its own. This one constrains how modules depend on each other, so that understanding one takes its own code and the interfaces below it, never a loop back to it.
+
+* A module is a `.c` file and its header. A subsystem is a directory below `src/`, such as `src/net/` or `src/platform/`: the directories are the declared boundaries. Files at the top of `src/` belong to no subsystem.
+* No cycles. No two modules include each other, directly or through others, and no two subsystems do. Break one by moving what both need into a lower module both include, or by having the code above pass it in.
+* Foundation code never depends on application code. libmc and libtui cannot see the project, and inside it a module others build on never includes the modules that compose it.
+* Code outside a subsystem uses only its interface. Headers under `src/<subsystem>/internal/` are for that subsystem alone, as Go's `internal/` packages are.
+* Orchestration happens at the top. `main.c` and the modules it calls create the capabilities and wire them together, passing each what it needs. A lower module never reaches up or sideways to coordinate others.
+* Control flow is direct calls a reader can follow: no layer that only forwards calls, and no event bus, service locator or implicit registration where a call would do.
+* The include graph is the dependency graph, so it must be complete. A single translation unit compiles a file that uses a declaration none of its includes reach, because an earlier file already saw it, and that hides the coupling. Every file includes a header that reaches each declaration it uses.
+
+`./nob graph` prints the graph as Graphviz DOT with its cycles in red, for `./nob graph | dot -Tsvg -o out/modules.svg`, by running `modern-c graph`. `./nob check` runs the checker's `module-cycle`, `internal-header` and `hidden-dependency` rules, or the whole checker once the project passes it.
+
+## 18. Declare the Level
 
 The README states which level the project meets, so a reader knows what to expect.
 
 ```text
-Level 1  Modern C    rules 1, 4 to 9, 11 to 14, 16
+Level 1  Modern C    rules 1, 4 to 9, 11 to 14, 16, 17
 Level 2  Managed C   Level 1 plus rules 2, 3, 10, 15: one build, layout, lock file, cross-compilation, local CI
 Level 3  Hardened C  Level 2 plus clang-tidy gate, fuzzing, coverage threshold, dependency audit on update
 ```
@@ -294,16 +313,17 @@ It covers the mechanical rules below with file and line. Suppress a finding only
 * no new function-like macro
 * no new file-scope mutable `static` or global
 * no memory shared between threads outside a queue message or a parallel loop's own output slice
+* no module or subsystem cycle, no `internal/` header used from outside its subsystem, and no declaration used that the file's includes do not reach; `./nob graph` shows the result
 * every fallible function returns `Error` and is `[[nodiscard]]`
 * every allocating function takes an `Arena *` or is named `create` or `clone`
 * every helper that is not specific to the project is in libmc, or in an open libmc PR the user has been told about
 * Swift, C++ or other language bridging lives in one module in the project, and no libmc change exists for its sake
 * every new dependency is in `deps/`, in `deps.lock`, behind one wrapper, and builds from source with `build.c`
-* a program's own code and its tests are each one translation unit; a library keeps one per module; dependencies are not rebuilt by a change to the project's headers
+* a program's own code and its tests are each one translation unit, or one per subsystem when the build budget needs it; a library keeps one per module; dependencies are not rebuilt by a change to the project's headers
 * text is compared, cased and sorted with libmc's Unicode functions, and tests cover æ, ø and å
 * external bytes go through one decoder that checks them completely before use
 * no build configuration leaves `NDEBUG` defined
 * `ci` passes locally with sanitizers
 * `./nob` output follows `rich-terminal-ux`: plain when piped or in CI, diagnostics never interleaved, exit codes 0, 1, 2 and 130
 * a project that produces an executable has `install` and `uninstall`, and `uninstall` leaves nothing behind
-* the README's profile declaration is still true
+* the README's profile declaration is still true, the build budget included

@@ -42,6 +42,9 @@ class ModernCTest < Minitest::Test
       ['fuzz', nil, nil],
       ['global-mutable', 'src/main.c', 21],
       ['global-mutable', 'src/main.c', 22],
+      ['hidden-dependency', 'src/app.c', 3],
+      ['internal-header', 'src/app.c', 1],
+      ['module-cycle', 'src/ping.h', 1],
       ['layout', 'vendor', nil],
       ['layout', nil, nil],
       ['malloc', 'src/main.c', 33],
@@ -173,6 +176,59 @@ class ModernCTest < Minitest::Test
       result = run_check(dir, '--level', '2')
       assert_empty result['findings'].select { |f| f['rule'] == 'build-system' }
     end
+  end
+
+  def write_files(dir, files)
+    files.each do |path, text|
+      FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
+      File.write(File.join(dir, path), text)
+    end
+  end
+
+  def test_module_cycle_reports_subsystems_that_include_each_other
+    Dir.mktmpdir do |dir|
+      write_files(dir, 'src/net/http.c' => "#include \"text/str.h\"\n", 'src/text/str.h' => '',
+                       'src/text/fmt.c' => "#include \"net/url.h\"\n", 'src/net/url.h' => '',
+                       'src/a.h' => "#include \"b.h\"\n", 'src/b.h' => "#include \"a.h\"\n#include \"c.h\"\n",
+                       'src/c.h' => "#include \"b.h\"\n")
+      cycles = run_check(dir, '--only', 'module-cycle')['findings']
+      assert_equal ['modules include each other: a -> b -> a; the cycle also takes in c',
+                    'subsystems include each other: net -> text -> net'],
+                   cycles.map { |f| f['message'][/\A.*?(?=; move)/] }.sort
+    end
+  end
+
+  def test_hidden_dependency_counts_only_what_headers_reach
+    Dir.mktmpdir do |dir|
+      write_files(dir, 'src/main.c' => "#include \"a.h\"\n#include \"a.c\"\n#include \"b.c\"\n",
+                       'src/a.h' => "#include \"b.h\"\n", 'src/a.c' => "#include \"a.h\"\nint a = b_run() + c_run();\n",
+                       'src/b.h' => "int b_run(void);\n", 'src/b.c' => "#include \"b.h\"\n#include \"c.h\"\n",
+                       'src/c.h' => "int c_run(void);\n", 'src/sdk/stub.h' => "int stub_run(void);\n",
+                       'src/d.c' => "int d = stub_run();\n")
+      result = run_check(dir, '--only', 'hidden-dependency,module-cycle')
+      assert_equal [['src/a.c', 2, 'uses c_run from src/c.h']],
+                   result['findings'].map { |f| [f['file'], f['line'], f['message'][/\A[^;]*(?= without)/]] }
+    end
+  end
+
+  def test_graph_prints_dot_with_cycles_in_red
+    Dir.mktmpdir do |dir|
+      write_files(dir, 'src/main.c' => "#include \"a.h\"\n#include \"a.c\"\n", 'src/a.h' => "#include \"b.h\"\n",
+                       'src/b.h' => "#include \"a.h\"\n", 'src/platform/posix.c' => "#include \"platform.h\"\n",
+                       'src/platform/platform.h' => '')
+      stdout, _, status = Open3.capture3('ruby', TOOL, 'graph', dir)
+      assert_equal 0, status.exitstatus
+      edges = stdout.lines.grep(/->/).map(&:strip)
+      assert_equal ['"a" -> "b" [color=red];', '"b" -> "a" [color=red];', '"main" -> "a";',
+                    '"platform/posix" -> "platform/platform";'], edges
+      assert_includes stdout, 'subgraph "cluster_platform"'
+    end
+  end
+
+  def test_only_rejects_unknown_rules
+    _, stderr, status = Open3.capture3('ruby', TOOL, 'check', FIXTURES, '--only', 'module-cycles')
+    assert_equal 2, status.exitstatus
+    assert_match(/unknown rule module-cycles/, stderr)
   end
 
   def test_hash_is_stable_and_matches_lock_entry

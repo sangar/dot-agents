@@ -5,11 +5,14 @@ Checks a C project against the `modern-c` skill's contract and prints each viola
 ## Usage
 
 ```bash
-ruby ~/.agents/tools/modern-c/modern-c check [path] [--level N] [--format text|json] [--error-type Name]
+ruby ~/.agents/tools/modern-c/modern-c check [path] [--level N | --only rule,...] [--format text|json] [--error-type Name]
+ruby ~/.agents/tools/modern-c/modern-c graph [path]
 ruby ~/.agents/tools/modern-c/modern-c hash <dir>
 ```
 
-`check` exits 0 with no findings, 1 with findings, 2 on a usage error. The level defaults to the one declared in the project's README, else 2.
+`check` exits 0 with no findings, 1 with findings, 2 on a usage error. The level defaults to the one declared in the project's README, else 2. `--only` runs the named rules whatever their level, for a project that enforces some rules before it passes them all.
+
+`graph` prints the module include graph as Graphviz DOT, subsystems as clusters and the edges of each cycle in red: `modern-c graph | dot -Tsvg -o out/modules.svg`. A module is a `.c` file and its header under `src/`, or under `include/` for a library, where `include/mc/text/str.h` belongs with `src/text/str.c`; a subsystem is the directory below `src/`. An edge is an `#include` of another module's header, resolved against the including file's directory, then `src/` and `include/`. Including a `.c` file, as a single translation unit does, is not an edge.
 
 `hash` prints the content hash of a directory in the form `deps.lock` expects. Add a dependency by trimming its source into `deps/<name>`, then:
 
@@ -37,6 +40,9 @@ Without arguments and with JSON on stdin, the tool reads `{"command": "check", "
 | `sanitizers` | 1 | `build.c` has no `-fsanitize=address` and `undefined` configuration |
 | `ndebug` | 1 | `build.c` defines `NDEBUG`, which removes `assert` from release builds |
 | `ascii-text` | 1 | Calls to `isalpha`, `isalnum`, `isupper`, `islower`, `toupper`, `tolower`, `strcasecmp`, `strncasecmp`, `str_lower_ascii` or `str_upper_ascii`, which break on æ, ø and å. Allow it on the line for protocol tokens such as HTTP headers |
+| `module-cycle` | 1 | Modules that include each other, directly or through others, or subsystems that do; files at the top of `src/` are not a subsystem. One finding per set of modules that reach each other, at an include on one cycle through them, naming the rest of the set |
+| `internal-header` | 1 | A header under `<dir>/internal/` included from outside `<dir>/` |
+| `hidden-dependency` | 1 | A call to a function, or a use of a typedef name, declared in another module's header that none of the file's includes reach, directly or through other headers. It compiles only because a single translation unit saw the declaration earlier. One finding per file and module |
 | `build-system` | 2 | CMake, Make, Meson, autotools or other build files besides `build.c`; no `build.c`; or both `build.c` and `tools/build.c` |
 | `layout` | 2 | Missing `src/`, `tests/` or `README.md`; a `vendor/` or `third_party/` directory |
 | `deps-lock` | 2 | `deps/` without `deps.lock`, directories without entries, malformed lines, content hash mismatch, an archive line with no source line of the same name and version |
@@ -91,6 +97,7 @@ The scanner works on preprocessed-free source text with comments and string lite
 * `nodiscard` recognises the attribute only when spelled `[[nodiscard]]` or `warn_unused_result` on the same or preceding line.
 * `dep-leak` ignores a dependency header whose basename matches a project header, since the include is ambiguous.
 * `warnings` and `sanitizers` only look at the text of `build.c`; flags it reads from elsewhere are not seen.
+* `hidden-dependency` does not read dependency headers, so a project type that shares its name with one from a dependency, such as two `Node`s, is reported where the file uses the dependency's. A header no project file includes, such as a stub of a system header for cross builds, is not read for declarations.
 
 ## Tests
 
