@@ -12,7 +12,7 @@ ruby ~/.agents/tools/modern-c/modern-c hash <dir>
 
 `check` exits 0 with no findings, 1 with findings, 2 on a usage error. The level defaults to the one declared in the project's README, else 2. `--only` runs the named rules whatever their level, for a project that enforces some rules before it passes them all.
 
-`graph` prints the module include graph as Graphviz DOT, subsystems as clusters and the edges of each cycle in red: `modern-c graph | dot -Tsvg -o out/modules.svg`. A module is a `.c` file and its header under `src/`, or under `include/` for a library, where `include/mc/text/str.h` belongs with `src/text/str.c`; a subsystem is the directory below `src/`. An edge is an `#include` of another module's header, resolved against the including file's directory, then `src/` and `include/`. Including a `.c` file, as a single translation unit does, is not an edge.
+`graph` prints the module include graph as Graphviz DOT, subsystems as clusters and the edges of each cycle in red: `modern-c graph | dot -Tsvg -o out/modules.svg`. A module is a `.c` file and its headers: under `src/`, and for a library under `include/<library>/`, where `include/mc/text/str.h` belongs with `src/text/str.c`; a subsystem is the directory below `src/`. An edge is an `#include` of another module's header, resolved against the including file's directory, then `src/` and `include/`. Including a `.c` file, as a single translation unit does, is not an edge.
 
 `hash` prints the content hash of a directory in the form `deps.lock` expects. Add a dependency by trimming its source into `deps/<name>`, then:
 

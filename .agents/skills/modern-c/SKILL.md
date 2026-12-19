@@ -93,7 +93,7 @@ Image *image_create(Arena *arena, size_t width, size_t height);
 bool   image_resize(Image *image, size_t width, size_t height);
 ```
 
-* One header per module, same base name as the `.c` file.
+* One header per module, same base name as the `.c` file. A library module may also have a private header beside its `.c`, with the same base name, for what the library's other modules need from it and its users do not: `src/net/tls.h` beside `include/mc/net/tls.h`.
 * No implementation details, no helper macros, no inline functions beyond trivial accessors.
 * Include what you use. No umbrella headers.
 * A header includes only what its own declarations need. A type it uses only through a pointer is forward-declared, `typedef struct Store Store;`, and the `.c` includes the full header. Every include in a header becomes a dependency of every file that includes it, in the graph of rule 17 and in each unit's compile.
@@ -196,8 +196,8 @@ Before writing a helper, read its module table:
 | text | `str.h`, `utf8.h`, `unicode.h`, `glob.h`, `path.h`, `fmt.h`, `table.h` | views, builders, split and join, percent encoding, UTF-8, NFC, Unicode case, Norwegian sort order, globs, lexical paths, durations, RFC 3339, byte sizes, aligned columns |
 | container | `strmap.h`, `idtable.h`, `pool.h`, `hash.h`, `sort.h` | string-keyed hash map, set of ids whose keys live elsewhere, items of one size behind handles that go stale when freed, FNV-1a, stable sort and top-k |
 | crypto | `sha256.h`, `sigv4.h` | SHA-256, HMAC, hex, AWS Signature V4 |
-| platform | `platform.h`, `frame.h`, `watch.h`, `service.h`, `terminal.h`, `pty.h`, `sysinfo.h` | clock, locale-independent floats, threads, mutexes, files, directories, processes, environment, signals, sockets and socket pairs, length-prefixed frames, recursive file watching, launchd and systemd login services, the terminal in raw mode, pseudo-terminals, CPU, memory, network and load figures |
-| concurrency | `cancel.h`, `debounce.h`, `outbox.h`, `queue.h`, `threadpool.h`, `waker.h` | cancellation tokens, per-key debouncing, bounded bytes for a writer thread, blocking queue, thread pool, parallel loops, waking a waiting thread |
+| platform | `platform.h`, `cancel.h`, `frame.h`, `watch.h`, `service.h`, `terminal.h`, `pty.h`, `sysinfo.h` | clock, locale-independent floats, threads, mutexes, cancellation tokens, files, directories, processes, environment, signals, sockets and socket pairs, length-prefixed frames, recursive file watching, launchd and systemd login services, the terminal in raw mode, pseudo-terminals, CPU, memory, network and load figures |
+| concurrency | `debounce.h`, `outbox.h`, `queue.h`, `threadpool.h`, `waker.h` | per-key debouncing, bounded bytes for a writer thread, blocking queue, thread pool, parallel loops, waking a waiting thread |
 | encoding | `node.h`, `json.h`, `yaml.h`, `dotenv.h`, `markdown.h`, `xml.h`, `csv.h` | document tree, strict JSON parse and encode, YAML parse, `.env` files, Markdown to HTML, XML events, CSV records |
 | net | `http.h`, `smtp.h`, `s3.h`, `ftp.h` | HTTPS requests with HTTP/2, decoded gzip, allowed hosts and limits; mail with attachments over TLS; S3 and compatible stores; files over FTPS |
 | log | `log.h`, `logfile.h` | structured logging, text or JSON lines, log files rotated at a size limit |

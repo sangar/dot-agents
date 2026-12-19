@@ -215,12 +215,13 @@ class ModernCTest < Minitest::Test
     Dir.mktmpdir do |dir|
       write_files(dir, 'src/main.c' => "#include \"a.h\"\n#include \"a.c\"\n", 'src/a.h' => "#include \"b.h\"\n",
                        'src/b.h' => "#include \"a.h\"\n", 'src/platform/posix.c' => "#include \"platform.h\"\n",
-                       'src/platform/platform.h' => '')
+                       'src/platform/platform.h' => '', 'include/lib/platform/clock.h' => '',
+                       'src/platform/clock.c' => "#include \"lib/platform/clock.h\"\n#include \"platform.h\"\n")
       stdout, _, status = Open3.capture3('ruby', TOOL, 'graph', dir)
       assert_equal 0, status.exitstatus
       edges = stdout.lines.grep(/->/).map(&:strip)
       assert_equal ['"a" -> "b" [color=red];', '"b" -> "a" [color=red];', '"main" -> "a";',
-                    '"platform/posix" -> "platform/platform";'], edges
+                    '"platform/clock" -> "platform/platform";', '"platform/posix" -> "platform/platform";'], edges
       assert_includes stdout, 'subgraph "cluster_platform"'
     end
   end
